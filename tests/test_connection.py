@@ -46,6 +46,15 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(self.credential,self.reg.sub_apikey)
         self.assertEqual('new.tklapp.com.',self.reg.fqdn)
         self.assertEqual(0o600, (Path(self.temp.name)/'sub_apikey').stat().st_mode & 0o777)
+    def test_first_link_handoff_does_not_update_dns_twice(self):
+        def linking(*args, **kwargs):
+            self.reg.sub_apikey = self.credential
+            self.reg.fqdn = 'linked.tklapp.com.'
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps({'credential':self.credential,'hostname':'linked.tklapp.com'}))
+        with patch.object(sys,'argv',['hubdns-init']), patch.object(cmd_init.subprocess,'run',side_effect=linking), patch.object(cmd_init.HubDNS,'update') as update:
+            cmd_init.main()
+        update.assert_not_called()
+        self.assertEqual(self.credential,self.reg.sub_apikey)
     def test_uninitialized_background_update_stops_without_network(self):
         with patch.object(sys,'argv',['hubdns-update','--quiet']), patch.object(sys.stdin,'isatty',return_value=False), patch.object(cmd_update.HubDNS,'update') as update:
             with self.assertRaises(SystemExit): cmd_update.main()

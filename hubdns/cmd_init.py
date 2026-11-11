@@ -84,6 +84,10 @@ def main():
             result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
             if result.returncode:
                 sys.exit(result.returncode)
+            # Interactive linking can initialize DNS through this same command.
+            if not force and registry.sub_apikey:
+                print("HubDNS is already connected to %s." % registry.fqdn)
+                return
             value = json.loads(result.stdout)
             subkey = value["credential"]
             if not re.fullmatch(r"hubdns2\.[0-9a-f]{32}\.[A-Za-z0-9_-]{43}", subkey):
