@@ -53,8 +53,16 @@ def main():
     if args:
         usage()
 
-    if not registry.sub_apikey and registry.fqdn:
-        fatal("not initialized")
+    if not registry.sub_apikey or not registry.fqdn:
+        if not sys.stdin.isatty():
+            fatal("Run hubdns-init to connect this server to Hub DNS.")
+        import cmd_init
+        arguments = sys.argv
+        try:
+            sys.argv = ["hubdns-init"]
+            cmd_init.main()
+        finally:
+            sys.argv = arguments
 
     try:
         hubdns = HubDNS(subkey=registry.sub_apikey)

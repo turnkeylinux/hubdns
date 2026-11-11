@@ -44,7 +44,7 @@ def main():
     if args:
         usage()
 
-    if not registry.sub_apikey and registry.fqdn:
+    if not registry.sub_apikey or not registry.fqdn:
         fatal("not initialized")
 
     try:

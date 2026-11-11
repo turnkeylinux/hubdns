@@ -14,7 +14,9 @@ HubDNS initialization
 
 Arguments:
 
-    APIKEY    Cut and paste this from your Hub account's user profile.
+    With no arguments, use the server's TurnKey Hub connection.
+
+    APIKEY    Optional legacy account API key; supply together with FQDN.
     FQDN      Fully Qualified Domain Name to associate
 
               Example: www.yourdomain.com (your own custom domain)
@@ -22,12 +24,14 @@ Arguments:
 
 Options:
 
-    --force   Force re-initialization with new APIKEY and FQDN
+    --force   Replace the DNS connection after successful authorization
 
 """
 import os
 import sys
-import shutil
+import json
+import re
+import subprocess
 import getopt
 
 from hubdns import HubDNS
@@ -41,7 +45,7 @@ def usage(e=None):
     if e:
         print("error: " + str(e), file=sys.stderr)
 
-    print("Syntax: %s APIKEY FQDN" % sys.argv[0], file=sys.stderr)
+    print("Syntax: %s [APIKEY FQDN]" % sys.argv[0], file=sys.stderr)
     print(__doc__.strip(), file=sys.stderr)
     sys.exit(1)
 
@@ -61,35 +65,45 @@ def main():
         if opt == '--force':
             force = True
 
-    if len(args) != 2:
+    if len(args) not in (0, 2):
         usage()
-
-    apikey = args[0]
-    fqdn = args[1]
-    fqdn = fqdn if fqdn.endswith(".") else fqdn + "."
-
     if not force and registry.sub_apikey:
-        fatal("already initialized, use --force to re-initialize")
-
+        print("HubDNS is already connected to %s. Use --force to replace the connection." % registry.fqdn)
+        return
     try:
-        hubdns = HubDNS(apikey=apikey)
-        subkey = hubdns.get_subkey()
+        if args:
+            apikey, fqdn = args
+            fqdn = fqdn.rstrip(".") + "."
+            client = HubDNS(apikey=apikey)
+            subkey = client.get_subkey()
+            client.capture(fqdn)
+        else:
+            command = ["/usr/bin/turnkey-hub", "credential", "dns"]
+            if sys.stdin.isatty():
+                command.append("--connect")
+            result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+            if result.returncode:
+                sys.exit(result.returncode)
+            value = json.loads(result.stdout)
+            subkey = value["credential"]
+            if not re.fullmatch(r"hubdns2\.[0-9a-f]{32}\.[A-Za-z0-9_-]{43}", subkey):
+                fatal("The Hub returned an invalid DNS credential.")
+            fqdn = value["hostname"].rstrip(".") + "."
+            # Verify the replacement before altering an existing connection.
+            HubDNS(subkey=subkey).update(fqdn)
     except HubDNS.Error as e:
         fatal(e.description)
+    except (OSError, ValueError, KeyError):
+        fatal("DNS setup could not finish. Run hubdns-init to try again.")
 
-    try:
-        hubdns.capture(fqdn)
-    except HubDNS.Error as e:
-        fatal(e.description)
-
-    if force:
-        if os.path.exists(registry.path):
-            shutil.rmtree(registry.path)
-            os.mkdir(registry.path)
-
+    # Keep the old connection intact through authorization and validation.
     registry.sub_apikey = subkey
     registry.fqdn = fqdn
 
+    if not args and str(registry.path) == "/var/lib/hubdns":
+        cron = "/etc/cron.hourly/hubdns-update"
+        if os.path.isfile(cron):
+            os.chmod(cron, 0o755)
     print("Linked HubDNS to your Hub account and set %s" % fqdn)
 
 if __name__=="__main__":

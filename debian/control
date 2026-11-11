@@ -12,6 +12,7 @@ X-Python-Version: >= 3.5
 Package: hubdns
 Architecture: all
 Depends:
+ turnkey-hub (>= 2.3.7),
  ca-certificates,
  ${misc:Depends},
  ${python3:Depends},
