@@ -8,7 +8,14 @@
 # Free Software Foundation; either version 3 of the License, or (at your
 # option) any later version.
 # 
+import ipaddress
+import re
+
 from py3curl_wrapper import API
+
+
+DEVICE_SUBKEY = re.compile(r"hubdns2\.[0-9a-f]{32}\.[A-Za-z0-9_-]{43}")
+DEVICE_HOSTNAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+tklapp\.com\.?")
 
 class HubDNS:
     """API interface to access the TurnKey Hub API for HubDNS"""
@@ -51,6 +58,27 @@ class HubDNS:
 
     def update(self, fqdn):
         """Update FQDN with IP address of client"""
-        response = self._api('PUT', 'update/', {'fqdn': fqdn})
-        return response['ipaddress']
+        return self._api('PUT', 'update/', {'fqdn': fqdn})['ipaddress']
+
+    def update_assignment(self, fqdn):
+        """Update the device's assigned name and return the applied (IP, FQDN)."""
+        if not self.subkey or not DEVICE_SUBKEY.fullmatch(self.subkey):
+            return self.update(fqdn), fqdn
+
+        response = self._api('PUT', 'update/', {'fqdn': fqdn, 'follow_device': '1'})
+        if not isinstance(response, dict):
+            raise ValueError("The Hub returned an invalid Dynamic DNS update.")
+        if 'hostname' not in response:
+            # Older Hubs update only the requested name.
+            return response['ipaddress'], fqdn
+        hostname = response['hostname']
+        if (not isinstance(hostname, str) or len(hostname.rstrip(".")) > 253
+                or not DEVICE_HOSTNAME.fullmatch(hostname)):
+            raise ValueError("The Hub returned an invalid Dynamic DNS hostname.")
+        address = response['ipaddress']
+        try:
+            ipaddress.ip_address(address if isinstance(address, str) else '')
+        except ValueError:
+            raise ValueError("The Hub returned an invalid Dynamic DNS address.")
+        return address, hostname.rstrip('.') + '.'
 

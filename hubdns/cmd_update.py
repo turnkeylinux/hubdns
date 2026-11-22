@@ -53,7 +53,8 @@ def main():
     if args:
         usage()
 
-    if not registry.sub_apikey or not registry.fqdn:
+    credential, fqdn = registry.sub_apikey, registry.fqdn
+    if not credential or not fqdn:
         if not sys.stdin.isatty():
             fatal("Run hubdns-init to connect this server to Hub DNS.")
         import cmd_init
@@ -63,15 +64,19 @@ def main():
             cmd_init.main()
         finally:
             sys.argv = arguments
+        credential, fqdn = registry.sub_apikey, registry.fqdn
 
     try:
-        hubdns = HubDNS(subkey=registry.sub_apikey)
-        ipaddress = hubdns.update(registry.fqdn)
+        ipaddress, applied_name = HubDNS(subkey=credential).update_assignment(fqdn)
+        if applied_name != fqdn:
+            registry.update_hostname(credential, fqdn, applied_name)
     except HubDNS.Error as e:
         fatal(e.description)
+    except (ValueError, KeyError, OSError) as e:
+        fatal(e)
 
     if verbose:
-        print("Updated %s with %s" % (registry.fqdn, ipaddress))
+        print("Updated %s with %s" % (applied_name, ipaddress))
 
 if __name__=="__main__":
     main()

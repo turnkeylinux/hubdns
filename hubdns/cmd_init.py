@@ -94,15 +94,14 @@ def main():
                 fatal("The Hub returned an invalid DNS credential.")
             fqdn = value["hostname"].rstrip(".") + "."
             # Verify the replacement before altering an existing connection.
-            HubDNS(subkey=subkey).update(fqdn)
+            unused_ip, fqdn = HubDNS(subkey=subkey).update_assignment(fqdn)
     except HubDNS.Error as e:
         fatal(e.description)
     except (OSError, ValueError, KeyError):
         fatal("DNS setup could not finish. Run hubdns-init to try again.")
 
     # Keep the old connection intact through authorization and validation.
-    registry.sub_apikey = subkey
-    registry.fqdn = fqdn
+    registry.set_assignment(subkey, fqdn)
 
     if not args and str(registry.path) == "/var/lib/hubdns":
         cron = "/etc/cron.hourly/hubdns-update"
