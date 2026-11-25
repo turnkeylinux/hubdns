@@ -15,11 +15,15 @@ Update FQDN with IP address of client
 Options:
 
     -q --quiet                Be less verbose
+       --if-changed           Update only if the public IPv4 and DNS differ
 
 """
 
 import sys
 import getopt
+import ipaddress
+import re
+import subprocess
 
 from hubdns import HubDNS
 from registry import registry
@@ -36,19 +40,60 @@ def usage(e=None):
     print(__doc__.strip(), file=sys.stderr)
     sys.exit(1)
 
+def public_ipv4():
+    """Return the public IPv4 address, or None when both checks fail."""
+    for url in ("https://ifconfig.me/ip", "https://ipinfo.io/ip"):
+        try:
+            result = subprocess.run(
+                ["curl", "--ipv4", "--fail", "--silent", "--max-time", "5",
+                 "--max-filesize", "128", url],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=7,
+                check=True)
+            return str(ipaddress.IPv4Address(result.stdout.decode("ascii").strip()))
+        except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
+            continue
+    return None
+
+
+def dns_matches_public_ip(fqdn):
+    """Only skip an update when the public IPv4 and DNS A records agree."""
+    address = public_ipv4()
+    if not address:
+        return False
+    try:
+        result = subprocess.run(
+            ["dig", "+short", "+time=3", "+tries=1", "-t", "A", "-q", fqdn],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5,
+            check=True, text=True)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
+    addresses = set()
+    for line in result.stdout.splitlines():
+        try:
+            addresses.add(str(ipaddress.IPv4Address(line.strip())))
+        except ValueError:
+            # CNAME targets are expected in dig output; diagnostics are not.
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+\.", line.strip()):
+                return False
+    return addresses == {address}
+
+
 def main():
     try:
-        opts, args = getopt.gnu_getopt(sys.argv[1:], "hq", ["help", "quiet"])
+        opts, args = getopt.gnu_getopt(sys.argv[1:], "hq", ["help", "quiet", "if-changed"])
     except getopt.GetoptError as e:
         usage(e)
 
     verbose = True
+    if_changed = False
     for opt, val in opts:
         if opt in ('-h', '--help'):
             usage()
 
         if opt in ('-q', '--quiet'):
             verbose = False
+        if opt == '--if-changed':
+            if_changed = True
 
     if args:
         usage()
@@ -65,6 +110,9 @@ def main():
         finally:
             sys.argv = arguments
         credential, fqdn = registry.sub_apikey, registry.fqdn
+
+    if if_changed and dns_matches_public_ip(fqdn):
+        return
 
     try:
         ipaddress, applied_name = HubDNS(subkey=credential).update_assignment(fqdn)
