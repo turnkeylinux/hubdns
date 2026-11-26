@@ -41,8 +41,8 @@ def usage(e=None):
     sys.exit(1)
 
 def public_ipv4():
-    """Return the public IPv4 address, or None when both checks fail."""
-    for url in ("https://ifconfig.me/ip", "https://ipinfo.io/ip"):
+    """Return the public IPv4 address, or None when all checks fail."""
+    for url in ("https://ifconfig.me/ip", "https://ipinfo.io/ip", "https://api64.ipify.org"):
         try:
             result = subprocess.run(
                 ["curl", "--ipv4", "--fail", "--silent", "--max-time", "5",

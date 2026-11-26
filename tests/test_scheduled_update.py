@@ -45,8 +45,13 @@ class ScheduledUpdateTest(unittest.TestCase):
                             for call in fetch.call_args_list))
 
     def test_invalid_ip_falls_back_then_reports_failure(self):
-        with patch.object(cmd_update.subprocess, 'run', side_effect=[response(b'<html>error</html>'), response(b'2001:db8::1')]):
+        with patch.object(cmd_update.subprocess, 'run', side_effect=[response(b'<html>error</html>'), response(b'2001:db8::1'), OSError('offline')]):
             self.assertIsNone(cmd_update.public_ipv4())
+
+    def test_ipify_is_used_when_first_two_services_fail(self):
+        with patch.object(cmd_update.subprocess, 'run', side_effect=[OSError('offline'), OSError('offline'), response(b'192.0.2.10\n')]) as fetch:
+            self.assertEqual('192.0.2.10', cmd_update.public_ipv4())
+        self.assertEqual('https://api64.ipify.org', fetch.call_args_list[-1].args[0][-1])
 
     def run_scheduled(self, address, records):
         with patch.object(sys, 'argv', ['hubdns-update', '--quiet', '--if-changed']), \
@@ -75,7 +80,7 @@ class ScheduledUpdateTest(unittest.TestCase):
         self.assertEqual(0, self.run_scheduled('192.0.2.10', 'target.example.\n192.0.2.10\n'))
         self.assertEqual(1, self.run_scheduled('192.0.2.10', ';; communications error\n192.0.2.10\n'))
 
-    def test_both_ip_services_fail_updates_hub(self):
+    def test_all_ip_services_fail_updates_hub(self):
         self.assertEqual(1, self.run_scheduled(None, self.records('192.0.2.10')))
 
     def test_manual_update_does_not_check_dns_or_ip(self):
